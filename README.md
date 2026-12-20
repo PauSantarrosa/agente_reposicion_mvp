@@ -1,0 +1,225 @@
+# Agente de Reposición de Stock y Compras a Proveedores
+
+MVP de un agente de IA construido con **LangGraph**, **FastAPI**, **SQLite**, **Pydantic v2** y **Gemini (`gemini-3.1-flash-lite`)** que automatiza la búsqueda, el *matching* semántico y el armado del borrador de pedido para reponer stock en una librería escolar, artística y de oficina.
+
+## Integrantes
+
+- **Paula Leonor Santarrosa**
+
+---
+
+## Problema
+
+Agilizar la búsqueda en los distintos proveedores de productos a reponer y acelerar el armado del pedido para una librería escolar, artística y de oficina.
+
+En el día a día, los códigos y las descripciones que manejan los proveedores mayoristas no coinciden con las descripciones internas del inventario. El proyecto resuelve un problema de **identificación semántica de productos** que hoy requiere interpretación y experiencia humana para evitar errores de compra (modelos distintos, presentaciones incorrectas o faltantes de stock).
+
+## Usuario / Destinatario
+
+- **Dueño/a de la librería y/o sus empleados**, encargados de controlar el stock mínimo, consultar disponibilidad y precios en proveedores mayoristas y aprobar las órdenes de reposición.
+
+---
+
+## Descripción
+
+El sistema automatiza el proceso de reposición de punta a punta a partir de una lista de productos en stock mínimo:
+
+`Stock mínimo` → `Consulta de equivalencias conocidas` → `Búsqueda inteligente en proveedores` → `Matching de productos` → `Validación humana cuando corresponda` → `Comparación determinística de precios y stock` → `Propuesta de compra (draft)` → `HITL (aprobación final)` → `Generación del pedido`
+
+## Recorrido de Demo (Endpoints principales)
+
+1. **`POST /reposicion/iniciar`**: envía la lista de productos en stock mínimo y un `thread_id`. Ejecuta interpretación, consulta de equivalencias, búsqueda/reformulación y matching. Si hay ambigüedad, se pausa y devuelve la solicitud de validación.
+2. **`GET /reposicion/{thread_id}/estado`**: consulta el estado actual del workflow, pasos ejecutados y trazas.
+3. **`POST /reposicion/{thread_id}/validar`**: envía la decisión humana (`aprobar` | `modificar` | `rechazar`) para reanudar el flujo tras el HITL #1 (ambigüedad) y el HITL #2 (draft final de compra).
+4. **`GET /equivalencias`**: muestra las equivalencias confirmadas almacenadas en SQLite.
+
+
+---
+
+## Arquitectura
+
+### 1. Cómo buscar el producto
+
+El agente aprovecha el LLM para interpretar la descripción original e identificar las características disponibles, sin inventar datos que no estén en el texto.
+
+**Ejemplo — descripción a buscar:** `ABROCHADORA MAPED GREENLOGIC`
+
+El modelo identifica:
+- **Tipo de producto:** Abrochadora
+- **Marca:** Maped
+- **Línea o modelo:** Greenlogic
+
+A partir de esta interpretación, el agente decide qué términos utilizar para consultar la API del proveedor. Puede comenzar buscando `"Abrochadora Maped Greenlogic"` y, si no obtiene resultados o solo obtiene ruido irrelevante, **reformular la búsqueda** usando `"Abrochadora Maped"`, `"Maped Green"` o simplemente `"Abrochadora"`.
+
+El agente cuenta con una **tool de búsqueda** (`buscar_producto`) y decide dinámicamente cómo reformular la consulta según los resultados obtenidos, respetando un límite máximo de intentos.
+
+### 2. Cómo identifica el producto correcto
+
+Una vez obtenidos los resultados del proveedor, el agente envía al LLM la descripción original del producto junto con las descripciones de los candidatos encontrados.
+
+| Producto encontrado | Evaluación esperada |
+| :--- | :--- |
+| Abrochadora Maped Mini Nº10 | Coincidencia parcial |
+| Abrochadora Maped Pocket N10 | Modelo diferente |
+| Abrochadora Maped Vivo N10 | Modelo diferente |
+| Abrochadora Maped Green Mini 353011 | Mejor candidato |
+| Tijera Maped Green-Soft x17cm | Producto diferente |
+
+Se define una **Agent Skill especializada** (`skills/product-matching/SKILL.md`, con `references/` para *Progressive Disclosure* y `scripts/`) donde se establecen los criterios de matching:
+- Priorizar el tipo de producto, la marca y el modelo.
+- Interpretar abreviaturas y diferencias de escritura.
+- Considerar características como tamaño, gramaje, color o cantidad de unidades según el tipo de producto.
+- Descartar candidatos con características incompatibles.
+- No inventar información que no esté en las descripciones.
+- Reconocer explícitamente cuando no encuentra una coincidencia suficientemente clara.
+
+Mediante **Structured Outputs (Pydantic)**, el modelo devuelve el candidato seleccionado, las características coincidentes, las diferencias detectadas, su nivel de confianza (`alta` | `media` | `baja`) y la justificación de su elección. En el ejemplo anterior, si el agente determina que *Green Mini* es el mejor candidato pero no tiene evidencia suficiente para confirmar que corresponde exactamente a *Greenlogic*, **pausa el flujo y solicita validación humana**.
+
+### 3. Cómo aprovechar las validaciones anteriores
+
+Cuando el agente propone un producto y se confirma que es correcto (ya sea por alta confianza o por validación humana), guarda esa equivalencia en una tabla persistente en SQLite (`equivalencias_proveedores`):
+
+| Producto en BD | Proveedor | Código del proveedor |
+| :--- | :--- | :--- |
+| ABROCHADORA MAPED GREENLOGIC | Proveedor A | 353011 |
+
+La próxima vez que se necesite reponer ese producto, el agente ya dispone de una equivalencia confirmada y puede consultar directamente su precio y disponibilidad por código, ahorrando llamadas al LLM y reduciendo errores.
+
+---
+
+## Flujo y simulación de proveedores
+
+`Stock mínimo` → `Consulta de equivalencias conocidas` → `Búsqueda inteligente en proveedores` → `Matching de productos` → `Validación humana cuando corresponda` → `Comparación determinística de precios y stock` → `Propuesta de compra` → `HITL` → `Generación del pedido`
+
+Los proveedores están simulados mediante APIs locales (`mock_providers/`), reproduciendo intencionalmente escenarios reales difíciles:
+- Búsquedas que no devuelven resultados (`[]`)
+- Resultados irrelevantes
+- Descripciones diferentes o abreviadas
+- Coincidencias ambiguas
+- Productos sin stock (`stock: 0`)
+
+Esto permite evaluar el desempeño del agente midiendo cuántas veces encuentra el producto correcto, cuántas veces necesita reformular una búsqueda y cuántas veces reconoce que no tiene información suficiente para decidir.
+
+El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estado/memoria persistente** y **Human-in-the-Loop (HITL)**.
+
+### Diagrama
+
+```mermaid
+flowchart TD
+    U[Usuario / Dueño de librería] -->|Lista de stock mínimo| API[FastAPI - api_agente]
+    API --> G[Orquestador LangGraph + SqliteSaver]
+
+    G --> V[Validación de entrada]
+    V --> M{¿Existe equivalencia<br/>en SQLite?}
+
+    M -->|Sí| C[Tool: consultar_por_codigo]
+    M -->|No| I[LLM: Interpretar descripción<br/>Structured Outputs]
+
+    I --> B[Tool: buscar_producto<br/>Proveedor A y B - Mock APIs]
+    B --> R{¿Resultados útiles?}
+    R -->|No y quedan intentos| REF[Reformular query]
+    REF --> B
+    R -->|Sí / Límite alcanzado| SK[Skill: product-matching<br/>SKILL.md + references/]
+
+    SK --> CONF{¿Confianza alta?}
+    CONF -->|No / Ambiguo| HITL1[HITL #1: Validación humana<br/>interrupt]
+    HITL1 -->|Aprobado / Modificado| SAVE[(SQLite:<br/>equivalencias_proveedores)]
+    CONF -->|Sí| SAVE
+
+    C --> CMP[Comparación determinística<br/>de precio y stock]
+    SAVE --> CMP
+
+    CMP --> DRAFT[Armado de draft de compra<br/>por proveedor]
+    DRAFT --> HITL2[HITL #2: Aprobación de pedido<br/>interrupt]
+    HITL2 -->|Aprobado| FIN[Pedido generado]
+```
+
+### Decisiones técnicas principales
+
+- **LangGraph + `SqliteSaver`:** permite modelar el ciclo de búsqueda/reformulación con estado explícito, persistir checkpoints en disco y pausar/reanudar el flujo con `interrupt()` y `Command(resume=...)` para los dos puntos de HITL.
+- **Agent Skills (`skills/product-matching/`):** desacopla el conocimiento de dominio del código fuente mediante `SKILL.md` (frontmatter YAML + instrucciones) y `references/` cargados bajo demanda (*Progressive Disclosure*).
+- **Gemini `gemini-3.1-flash-lite` con modo simulado (`USE_REAL_GEMINI=false`):** permite correr tests y evaluaciones de forma reproducible y sin costo de cuota.
+- **SQLite:** resuelve sin infraestructura externa tanto la memoria de negocio (`equivalencias_proveedores`) como los checkpoints del grafo.
+- **Docker Compose:** garantiza ejecución reproducible levantando el servicio del agente y el servicio mock de proveedores.
+
+---
+
+## Instalación y ejecución
+
+### 1. Configurar variables de entorno
+
+Copia el archivo de ejemplo y ajusta tus variables (nunca subas credenciales reales al repositorio):
+
+```bash
+cp .env.example .env
+```
+
+Variables principales en `.env`:
+```env
+USE_REAL_GEMINI=false
+GEMINI_API_KEY=tu_api_key_aqui
+```
+
+### 2. Opción A — Ejecución con Docker Compose (recomendada)
+
+```bash
+docker compose up --build
+```
+
+La API interactiva (Swagger UI) quedará disponible en: `http://localhost:8000/docs`
+
+### 3. Opción B — Ejecución local
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate   # En Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pytest
+```
+
+---
+
+## Uso
+
+Al menos un ejemplo para reproducir el
+recorrido principal.
+
+
+
+---
+
+## Tests y evaluación
+
+Ejecutar pruebas unitarias y de workflow:
+
+```bash
+pytest
+```
+
+Ejecutar el conjunto de casos de evaluación y generar trazas en `eval/trazas.jsonl`:
+
+```bash
+python eval/run_eval.py
+```
+
+El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`output`/`total`), llamadas a tools, errores y métricas agregadas:
+- **Tasa de acierto (Task Success)**
+- **Cantidad de reformulaciones**
+- **Ambigüedades detectadas (abstención correcta)**
+
+---
+
+## 13. Limitaciones
+
+### Aspectos fuera de alcance en este MVP
+* **Integración con portales B2B reales:** Los proveedores (`Proveedor A` y `Proveedor B`) están simulados mediante APIs locales con FastAPI (`mock_providers`). La conexión a sitios web reales con autenticación (usuario/contraseña, cookies persistentes, CAPTCHA o scraping con Playwright) queda fuera del alcance de esta versión.
+* **Emisión automática de órdenes de compra:** El agente genera y valida un *draft* de compra agrupado por proveedor, pero no envía pedidos ni dispara pagos ni correos reales.
+* **Lectura directa del sistema de stock:** La lista de productos a reponer se recibe como entrada en la API (`POST /reposicion/iniciar`); no se conecta directamente a un ERP, POS o planilla Excel en producción.
+* **Interfaz gráfica dedicada:** La interacción se realiza a través del Swagger UI de FastAPI (`/docs`) o peticiones HTTP. No se incluye un frontend web ni un bot de WhatsApp/Telegram.
+* **Gestión de usuarios y autenticación:** La API no implementa login, roles ni control de permisos por usuario.
+
+### Limitaciones conocidas
+* **Dependencia de la calidad de la descripción inicial:** Cuando un producto no tiene una equivalencia previa en SQLite, la precisión del *matching* depende de los datos presentes en la descripción ingresada. Descripciones demasiado genéricas o sin marca/modelo derivan en baja confianza y requieren validación humana (HITL).
+* **Comparación basada únicamente en precio y stock:** El agente selecciona el proveedor de menor precio con stock disponible, pero no contempla variables logísticas reales como costos de envío/flete prorrateado, mínimos de compra por proveedor, plazos de entrega o descuentos por volumen/bulto cerrado.
+* **Persistencia local con SQLite:** La base de datos SQLite (tanto para `equivalencias_proveedores` como para los checkpoints de LangGraph) está pensada para ejecución local o en un único contenedor. En un despliegue productivo concurrente o multi-instancia sería necesario migrar a PostgreSQL.
+* **Modo simulado en evaluación:** Al ejecutar `eval/run_eval.py` con `USE_REAL_GEMINI=false`, las métricas validan el flujo, los nodos, las pausas HITL y la trazabilidad sin consumir cuota de API, pero el rendimiento semántico real depende de las ejecuciones con `gemini-3.1-flash-lite` activado.

@@ -1,0 +1,8 @@
+[
+  {"id": 1, "producto": "ABROCHADORA MAPED GREENLOGIC", "esperado": "match_directo"},
+  {"id": 2, "producto": "ABROCH. MAPED MINI", "esperado": "abreviatura"},
+  {"id": 3, "producto": "PRODUCTO INEXISTENTE 999", "esperado": "sin_resultados"},
+  {"id": 4, "producto": "TIJERA MAPED GREEN", "esperado": "irrelevante"},
+  {"id": 5, "producto": "ABROCHADORA", "esperado": "ambiguo"},
+  {"id": 6, "producto": "PRODUCTO SIN STOCK", "esperado": "stock_cero"}
+]
