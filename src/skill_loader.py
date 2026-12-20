@@ -2,7 +2,7 @@ import yaml
 import os
 
 class SkillLoader:
-    def __init__(self, base_path="agente_reposicion_mvp/skills"):
+    def __init__(self, base_path="skills"):
         self.base_path = base_path
 
     def load_skill(self, skill_name):

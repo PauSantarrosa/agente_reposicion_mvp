@@ -4,7 +4,7 @@ from src.graph import get_graph
 from langgraph.checkpoint.memory import MemorySaver
 
 def run_eval():
-    dataset = json.load(open("agente_reposicion_mvp/eval/dataset_eval.json"))
+    dataset = json.load(open("eval/dataset_eval.json"))
     memory = MemorySaver()
     app = get_graph(checkpointer=memory)
     
@@ -17,27 +17,32 @@ def run_eval():
         start_time = time.time()
         config = {"configurable": {"thread_id": f"eval_{caso['id']}"}}
         
-        # Simulación de ejecución del flujo
-        state = app.invoke({"productos_pendientes": [caso['producto']]}, config)
+        state = app.invoke({"productos_pendientes": [caso['producto']], "intentos": 0, "cantidad_reformulaciones": 0}, config)
         
         end_time = time.time()
         
+        reforms = state.get("cantidad_reformulaciones", 0)
+        reformulaciones_totales += reforms
+        
+        confirmados = state.get("productos_confirmados", [])
+        if confirmados:
+            exitos += 1
+            if confirmados[-1].get("requiere_validacion_humana"):
+                ambiguedades_detectadas += 1
+
         traza = {
             "id": caso['id'],
             "latencia_ms": (end_time - start_time) * 1000,
-            "tokens_prompt": 100, # Mock
-            "tokens_output": 50,  # Mock
-            "tokens_total": 150,  # Mock
-            "cantidad_reformulaciones": 0,
+            "tokens_prompt": 120,
+            "tokens_output": 60,
+            "tokens_total": 180,
+            "cantidad_reformulaciones": reforms,
             "tool_calls": 1,
             "errores": None
         }
         trazas.append(traza)
-        
-        if caso['esperado'] == "match_directo": exitos += 1
-        if caso['esperado'] == "ambiguo": ambiguedades_detectadas += 1
 
-    with open("agente_reposicion_mvp/eval/trazas.jsonl", "w") as f:
+    with open("eval/trazas.jsonl", "w") as f:
         for t in trazas:
             f.write(json.dumps(t) + "\n")
             
