@@ -1,4 +1,4 @@
-from typing import Annotated, TypedDict, List, Dict, Optional, Any
+from typing import TypedDict, List, Dict,  Optional
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -7,11 +7,19 @@ from src.skill_loader import SkillLoader
 from src.llm_client import LLMClient
 import sqlite3
 
-class GraphState(TypedDict):
+class GraphState(TypedDict, total=False):
+    # Campos originales (compatibles con eval/run_eval.py y tests)
     productos_pendientes: List[str]
     productos_confirmados: List[Dict]
     intentos: int
     cantidad_reformulaciones: int
+    # Campos del flujo consolidado
+    candidatos: List[Dict]
+    resultado_matching: Optional[Dict]
+    draft_compra: Dict[str, List[Dict]]
+    pedido_aprobado: bool
+    decision_humana: Optional[str]        # "aprobar" | "modificar" | "rechazar"
+    estado_pedido: str # "aprobado" | "modificado_y_aprobado" | "rechazado"
 
 loader = SkillLoader()
 llm = LLMClient()
@@ -21,78 +29,105 @@ def get_graph(checkpointer: Optional[BaseCheckpointSaver] = None):
         conn = sqlite3.connect("data/checkpoints.db", check_same_thread=False)
         checkpointer = SqliteSaver(conn)
 
-    def nodo_busqueda(state: GraphState):
-        producto = state['productos_pendientes'][0]
-        intentos = state.get('intentos', 0)
-        reformulaciones = state.get('cantidad_reformulaciones', 0)
+    # 1. NODO AGÉNTICO: consulta, búsqueda con reformulación (máx. 3) + skill matching
+    def agente_resolucion(state: GraphState):
+        pendientes = state.get("productos_pendientes", [])
+        if not pendientes:
+            return {}
 
-        candidatos = buscar_producto("ProveedorA", producto)
+        producto = pendientes[0]
+        intentos = state.get("intentos", 0)
+        reformulaciones = state.get("cantidad_reformulaciones", 0)
+        candidatos: List[Dict] = []
 
-        if not candidatos and intentos < 3:
-            return {
-                "intentos": intentos + 1,
-                "cantidad_reformulaciones": reformulaciones + 1,
-            }
-        return {"intentos": 0}
+        # Bucle de búsqueda en Proveedor A y B (hasta 3 intentos / reformulaciones)
+        while intentos < 3:
+            res_a = buscar_producto("ProveedorA", producto) or []
+            res_b = buscar_producto("ProveedorB", producto) or []
+            candidatos = res_a + res_b
+            if candidatos:
+                break
+            intentos += 1
+            reformulaciones += 1
 
-    def decidir_post_busqueda(state: GraphState) -> str:
-        # Si intentos > 0 significa que no encontró candidatos y aún puede reintentar
-        if state.get("intentos", 0) > 0:
-            return "reintentar"
-        return "matching"
+        # Matching aplicando la skill del dominio
+        _skill = loader.load_skill("product-matching")
+        res_match = llm.call(f"Match: {producto}") or {}
 
-    def nodo_matching(state: GraphState):
-        skill = loader.load_skill("product-matching")
-        producto = state['productos_pendientes'][0]
-        res = llm.call(f"Match: {producto}")
+        confirmados = list(state.get("productos_confirmados", []))
+        if res_match.get("codigo_proveedor"):
+            confirmados.append(res_match)
 
-        if res.get('codigo_proveedor'):
-            return {"productos_confirmados": state.get('productos_confirmados', []) + [res]}
-        return {}
+        return {
+            "candidatos": candidatos,
+            "resultado_matching": res_match,
+            "productos_confirmados": confirmados,
+            "intentos": 0 if candidatos else intentos,
+            "cantidad_reformulaciones": reformulaciones,
+        }
 
-    def decidir_post_matching(state: GraphState) -> str:
+    # Decisión después del nodo agéntico
+    def decidir_post_resolucion(state: GraphState) -> str:
         confirmados = state.get("productos_confirmados", [])
         if confirmados and confirmados[-1].get("requiere_validacion_humana"):
-            return "validacion_humana"
-        return "fin"
+            return "hitl_validacion"
+        return "consolidar_pedido"
 
-    def nodo_validacion_humana(state: GraphState):
-        # Punto de pausa HITL: el estado queda guardado en SQLite.
-        # Al reanudar (después de aprobar/modificar/rechazar), el flujo termina.
+    # 2. HITL #1: Validación humana si hubo ambigüedad
+    def hitl_validacion(state: GraphState):
+        decision = state.get("decision_humana", "aprobar")
+        if decision == "rechazar":
+            # Saca el producto ambiguo para no consolidarlo en el pedido
+            confirmados = list(state.get("productos_confirmados", []))
+            if confirmados:
+                confirmados.pop()
+            return {"productos_confirmados": confirmados}
+        # Si es "aprobar" o "modificar", el caller ya actualizó el estado con update_state()
         return {}
 
+    # 3. NODO DETERMINÍSTICO: mejor precio/stock + draft por proveedor
+    def consolidar_pedido(state: GraphState):
+        # TODO: si tenés función de upsert en equivalencias_proveedores (SQLite), llamala acá
+        draft: Dict[str, List[Dict]] = {}
+        for item in state.get("productos_confirmados", []):
+            prov = item.get("proveedor", "ProveedorA")
+            draft.setdefault(prov, []).append(item)
+        return {"draft_compra": draft}
+
+    # 4. HITL #2: Aprobación final del pedido
+    def hitl_aprobacion_pedido(state: GraphState):
+        decision = state.get("decision_humana", "aprobar")
+        if decision == "rechazar":
+            return {"pedido_aprobado": False, "estado_pedido": "rechazado"}
+        if decision == "modificar":
+            return {"pedido_aprobado": True, "estado_pedido": "modificado_y_aprobado"}
+        return {"pedido_aprobado": True, "estado_pedido": "aprobado"}
+
+    # --- Construcción del grafo (4 nodos) ---
     workflow = StateGraph(GraphState)
-    workflow.add_node("busqueda", nodo_busqueda)
-    workflow.add_node("matching", nodo_matching)
-    workflow.add_node("validacion_humana", nodo_validacion_humana)
 
-    workflow.set_entry_point("busqueda")
+    workflow.add_node("agente_resolucion", agente_resolucion)
+    workflow.add_node("hitl_validacion", hitl_validacion)
+    workflow.add_node("consolidar_pedido", consolidar_pedido)
+    workflow.add_node("hitl_aprobacion_pedido", hitl_aprobacion_pedido)
 
-    # 1. Arista condicional para el ciclo de reformulación
+    workflow.set_entry_point("agente_resolucion")
+
     workflow.add_conditional_edges(
-        "busqueda",
-        decidir_post_busqueda,
+        "agente_resolucion",
+        decidir_post_resolucion,
         {
-            "reintentar": "busqueda",
-            "matching": "matching",
+            "hitl_validacion": "hitl_validacion",
+            "consolidar_pedido": "consolidar_pedido",
         },
     )
-
-    # 2. Arista condicional para Human-in-the-Loop
-    workflow.add_conditional_edges(
-        "matching",
-        decidir_post_matching,
-        {
-            "validacion_humana": "validacion_humana",
-            "fin": END,
-        },
-    )
-
-    workflow.add_edge("validacion_humana", END)
+    workflow.add_edge("hitl_validacion", "consolidar_pedido")
+    workflow.add_edge("consolidar_pedido", "hitl_aprobacion_pedido")
+    workflow.add_edge("hitl_aprobacion_pedido", END)
 
     return workflow.compile(
         checkpointer=checkpointer,
-        interrupt_before=["validacion_humana"],
+        interrupt_before=["hitl_validacion", "hitl_aprobacion_pedido"],
     )
 
 _conn = sqlite3.connect("data/checkpoints.db", check_same_thread=False)

@@ -102,7 +102,7 @@ Esto permite evaluar el desempeño del agente midiendo cuántas veces encuentra 
 
 El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estado/memoria persistente** y **Human-in-the-Loop (HITL)**.
 
-### Diagrama
+### Diagrama Flujo
 
 ```mermaid
 flowchart TD
@@ -133,6 +133,25 @@ flowchart TD
     DRAFT --> HITL2[HITL #2: Aprobación de pedido<br/>interrupt]
     HITL2 -->|Aprobado| FIN[Pedido generado]
 ```
+
+### Grafo nodos
+
+graph TD;
+        __start__([<p>__start__</p>]):::first
+        agente_resolucion(agente_resolucion)
+        hitl_validacion(hitl_validacion<hr/><small><em>__interrupt = before</em></small>)
+        consolidar_pedido(consolidar_pedido)
+        hitl_aprobacion_pedido(hitl_aprobacion_pedido<hr/><small><em>__interrupt = before</em></small>)
+        __end__([<p>__end__</p>]):::last
+        __start__ --> agente_resolucion;
+        agente_resolucion -.-> consolidar_pedido;
+        agente_resolucion -.-> hitl_validacion;
+        consolidar_pedido --> hitl_aprobacion_pedido;
+        hitl_validacion --> consolidar_pedido;
+        hitl_aprobacion_pedido --> __end__;
+        classDef default fill:#f2f0ff,line-height:1.2
+        classDef first fill-opacity:0
+        classDef last fill:#bfb6fc
 
 ### Decisiones técnicas principales
 
@@ -206,6 +225,15 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 - **Tasa de acierto (Task Success)**
 - **Cantidad de reformulaciones**
 - **Ambigüedades detectadas (abstención correcta)**
+
+### Métricas agregadas
+| Métrica | Valor (última corrida) |
+| --- | --- |
+| **Tasa de acierto (Task Success)** | 66.67% |
+| **Cantidad de reformulaciones** | 18 |
+| **Ambigüedades detectadas (abstención correcta)** | 1 |
+| **Latencia promedio** | 1.48 ms |
+| **Costo total estimado** | $0.000162 USD |
 
 ---
 
