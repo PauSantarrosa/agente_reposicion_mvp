@@ -6,6 +6,6 @@ class Settings(BaseSettings):
     DB_PATH: str = "agente.db"
     DATABASE_URL: str = "sqlite:///agente.db"
 
-    model_config = SettingsConfigDict(env_file=".env")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()
