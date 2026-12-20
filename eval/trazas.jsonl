@@ -1,0 +1,6 @@
+{"id": 1, "latencia_ms": 2.9010772705078125, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 1, "tool_calls": 1, "errores": null}
+{"id": 2, "latencia_ms": 1.119852066040039, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 1, "tool_calls": 1, "errores": null}
+{"id": 3, "latencia_ms": 0.949859619140625, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 1, "tool_calls": 1, "errores": null}
+{"id": 4, "latencia_ms": 0.8869171142578125, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 1, "tool_calls": 1, "errores": null}
+{"id": 5, "latencia_ms": 0.8599758148193359, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 1, "tool_calls": 1, "errores": null}
+{"id": 6, "latencia_ms": 0.86212158203125, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 1, "tool_calls": 1, "errores": null}

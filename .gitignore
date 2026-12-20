@@ -9,5 +9,3 @@ pytest_cache/
 *.db-journal
 *.sqlite
 *.sqlite3
-data/eval/trazas.jsonl
-eval/trazas.jsonl

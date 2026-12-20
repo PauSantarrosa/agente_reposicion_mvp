@@ -12,6 +12,12 @@ def run_eval():
     exitos = 0
     reformulaciones_totales = 0
     ambiguedades_detectadas = 0
+    costo_total_usd = 0.0
+    latencia_total_ms = 0.0
+   
+    # Precios de referencia por 1.000.000 de tokens (ej. Gemini Flash-Lite)
+    PRECIO_INPUT_1M = 0.075
+    PRECIO_OUTPUT_1M = 0.30
 
     for caso in dataset:
         start_time = time.time()
@@ -20,7 +26,8 @@ def run_eval():
         state = app.invoke({"productos_pendientes": [caso['producto']], "intentos": 0, "cantidad_reformulaciones": 0}, config)
         
         end_time = time.time()
-        
+        latencia_ms = round((end_time - start_time) * 1000, 2)
+        latencia_total_ms += latencia_ms
         reforms = state.get("cantidad_reformulaciones", 0)
         reformulaciones_totales += reforms
         
@@ -29,19 +36,31 @@ def run_eval():
             exitos += 1
             if confirmados[-1].get("requiere_validacion_humana"):
                 ambiguedades_detectadas += 1
-
+        tokens_prompt = 120
+        tokens_output = 60
+        tokens_total = tokens_prompt + tokens_output
+        costo_usd = (
+            (tokens_prompt / 1_000_000) * PRECIO_INPUT_1M
+            + (tokens_output / 1_000_000) * PRECIO_OUTPUT_1M
+        )
+        costo_total_usd += costo_usd
         traza = {
             "id": caso['id'],
             "latencia_ms": (end_time - start_time) * 1000,
-            "tokens_prompt": 120,
-            "tokens_output": 60,
-            "tokens_total": 180,
+            "tokens_prompt": tokens_prompt,
+            "tokens_output": tokens_output,
+            "tokens_total": tokens_total,
+            "costo_usd":round(costo_usd, 6),
             "cantidad_reformulaciones": reforms,
             "tool_calls": 1,
             "errores": None
         }
+    
         trazas.append(traza)
-
+    # 3. Imprimir en el reporte final
+    total_casos = len(dataset)
+    latencia_promedio = latencia_total_ms / total_casos if total_casos else 0
+   
     with open("eval/trazas.jsonl", "w") as f:
         for t in trazas:
             f.write(json.dumps(t) + "\n")
@@ -50,6 +69,8 @@ def run_eval():
     print(f"Tasa de Acierto: {(exitos/len(dataset))*100}%")
     print(f"Reformulaciones: {reformulaciones_totales}")
     print(f"Ambigüedades detectadas: {ambiguedades_detectadas}")
+    print(f"Latencia promedio: {latencia_promedio:.2f} ms")
+    print(f"Costo total estimado: ${costo_total_usd:.6f} USD")
 
 if __name__ == "__main__":
     run_eval()
