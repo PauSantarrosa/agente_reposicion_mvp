@@ -52,6 +52,23 @@ async def validar(thread_id: str, decision: DecisionHumana):
         "draft_compra": valores.get("draft_compra"),
     }
 
+import sqlite3
+from pathlib import Path
+
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "checkpoints.db"
+
 @app.get("/equivalencias")
 async def listar_equivalencias():
-    return {"equivalencias": []}
+    if not DB_PATH.exists():
+        return {"equivalencias": []}
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute("SELECT * FROM equivalencias").fetchall()
+        return {"equivalencias": [dict(r) for r in rows]}
+    except sqlite3.OperationalError:
+        return {"equivalencias": []}
+    finally:
+        conn.close()
+
