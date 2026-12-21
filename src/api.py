@@ -19,8 +19,38 @@ async def obtener_estado(thread_id: str):
 
 @app.post("/reposicion/{thread_id}/validar")
 async def validar(thread_id: str, decision: DecisionHumana):
-    # Reanudar con Command(resume=...)
-    return {"status": "procesado"}
+    config = {"configurable": {"thread_id": thread_id}}
+    grafo = app_graph
+
+    # Verificar que el hilo exista y esté pausado
+    estado_actual = grafo.get_state(config)
+    if not estado_actual.next:
+        return {
+            "thread_id": thread_id,
+            "pausado_en": [],
+            "mensaje": "Este thread_id no tiene ningún nodo HITL pendiente.",
+            "pedido_aprobado": estado_actual.values.get("pedido_aprobado"),
+            "estado_pedido": estado_actual.values.get("estado_pedido"),
+        }
+
+    # Actualizar el estado con la decisión humana (y draft_compra si el modelo DecisionHumana lo trae)
+    payload = {"decision_humana": decision.accion}
+    if decision.datos_modificados is not None:
+        payload["draft_compra"] = decision.datos_modificados
+
+    grafo.update_state(config, payload)
+    grafo.invoke(None, config)
+
+    nuevo_estado = grafo.get_state(config)
+    valores = nuevo_estado.values
+
+    return {
+        "thread_id": thread_id,
+        "pausado_en": list(nuevo_estado.next),
+        "pedido_aprobado": valores.get("pedido_aprobado"),
+        "estado_pedido": valores.get("estado_pedido"),
+        "draft_compra": valores.get("draft_compra"),
+    }
 
 @app.get("/equivalencias")
 async def listar_equivalencias():
