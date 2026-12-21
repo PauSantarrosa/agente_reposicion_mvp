@@ -19,7 +19,7 @@ class GraphState(TypedDict, total=False):
     draft_compra: Dict[str, List[Dict]]
     pedido_aprobado: bool
     decision_humana: Optional[str]        # "aprobar" | "modificar" | "rechazar"
-    estado_pedido: str # "aprobado" | "modificado_y_aprobado" | "rechazado"
+    estado_pedido: Optional[str] # "aprobado" | "modificado_y_aprobado" | "rechazado"
 
 loader = SkillLoader()
 llm = LLMClient()
@@ -52,7 +52,7 @@ def get_graph(checkpointer: Optional[BaseCheckpointSaver] = None):
 
         # Matching aplicando la skill del dominio
         _skill = loader.load_skill("product-matching")
-        res_match = llm.call(f"Match: {producto}") or {}
+        res_match = llm.call(f"Match: {producto}", context={"candidatos": candidatos, "skill_product_matching": _skill}) or {}
 
         confirmados = list(state.get("productos_confirmados", []))
         if res_match.get("codigo_proveedor"):

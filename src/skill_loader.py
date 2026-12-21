@@ -1,8 +1,13 @@
 import yaml
 import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent  # apunta a agente_reposicion_mvp/
+SKILLS_DIR = BASE_DIR / "skills"
 
 class SkillLoader:
-    def __init__(self, base_path="skills"):
+
+    def __init__(self, base_path= SKILLS_DIR):
         self.base_path = base_path
 
     def load_skill(self, skill_name):
