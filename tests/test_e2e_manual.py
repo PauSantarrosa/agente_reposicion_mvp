@@ -32,13 +32,18 @@ def run_ambiguo():
     print("Pausado en:", app.get_state(config).next)
     print("Estado parcial:", res)
 
-    while app.get_state(config).next:
-        nodo = app.get_state(config).next[0]
+    for _ in range(3):
+        next_nodes = app.get_state(config).next
+        if not next_nodes:
+            break
+        nodo = next_nodes[0]
         print(f"Aprobando nodo HITL: {nodo}")
         app.update_state(config, {"decision_humana": "aprobar"})
         res = app.invoke(None, config)
+    else:
+            print("ADVERTENCIA: se cortó tras 3 aprobaciones. Todavía pausado en:", app.get_state(config).next)
+    
     print("Estado final:", res)
-
 
 def run_rechazado():
     print("\n=== 3. CAMINO RECHAZADO (Maped Greenlogic) ===")
@@ -56,7 +61,58 @@ def run_rechazado():
     print("Estado final:", final)
 
 
+def run_modificar():
+    print("\n=== 4. CAMINO MODIFICAR (HITL) ===")
+    app = get_graph()
+    config = {"configurable": {"thread_id": "e2e_modificar_1"}}
+    app.invoke(
+        {"productos_pendientes": ["Maped Greenlogic"], "intentos": 0, "cantidad_reformulaciones": 0},
+        config,
+    )
+    print("Pausado en:", app.get_state(config).next)
+
+    app.update_state(
+        config,
+        {
+            "decision_humana": "modificar",
+            "draft_compra": {"item_modificado": "Maped Greenlogic", "cantidad": 10},
+        },
+    )
+    final = app.invoke(None, config)
+    print("Pausado en (después de modificar):", app.get_state(config).next)
+    print("Estado:", final)
+
+
+def run_multiple():
+    print("\n=== 5. CAMINO MÚLTIPLE (2 productos) ===")
+    app = get_graph()
+    config = {"configurable": {"thread_id": "e2e_multiple_1"}}
+    res = app.invoke(
+        {
+            "productos_pendientes": ["Maped Greenlogic", "abrochadora"],
+            "intentos": 0,
+            "cantidad_reformulaciones": 0,
+        },
+        config,
+    )
+    print("Pausado en:", app.get_state(config).next)
+
+    for _ in range(3):
+        next_nodes = app.get_state(config).next
+        if not next_nodes:
+            break
+        nodo = next_nodes[0]
+        print(f"Aprobando nodo HITL: {nodo}")
+        app.update_state(config, {"decision_humana": "aprobar"})
+        res = app.invoke(None, config)
+    else:
+            print("ADVERTENCIA: se cortó tras 3 aprobaciones. Todavía pausado en:", app.get_state(config).next)
+    
+    print("Estado final:", res)
+
 if __name__ == "__main__":
     run_normal()
     run_ambiguo()
     run_rechazado()
+    run_modificar()
+    run_multiple()
