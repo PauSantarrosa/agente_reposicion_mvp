@@ -90,7 +90,6 @@ Esto permite evaluar el desempeño del agente midiendo cuántas veces encuentra 
 El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estado/memoria persistente** y **Human-in-the-Loop (HITL)**.
 
 
-## Recorrido de Demo (Endpoints principales)
 
 ## Recorrido de Demo (Endpoints principales)
 
@@ -105,17 +104,17 @@ Inicia una nueva ejecución del grafo generando un `thread_id` único (UUID) y g
 {
   "productos": ["Maped Greenlogic"]
 }
-
+```
 Qué observar: la respuesta devuelve un thread_id y el estado parcial pausado en el nodo HITL correspondiente (hitl_aprobacion_pedido en modo mock, o hitl_validacion si el matching devuelve confianza media/baja).
 
-2. Consultar el estado de la ejecución
+### 2. Consultar el estado de la ejecución
 
 GET /reposicion/{thread_id}/estado
 
 Reemplazar {thread_id} por el UUID devuelto en el paso anterior.
 
 Qué observar: muestra los candidatos recuperados de los proveedores, el resultado_matching generado aplicando la skill product-matching, los productos_confirmados y el draft_compra.
-3. Resolver la pausa Human-in-the-Loop (HITL)
+### 3. Resolver la pausa Human-in-the-Loop (HITL)
 
 POST /reposicion/{thread_id}/validar
 
@@ -136,13 +135,13 @@ Rechazar:
 
 Qué observar: al finalizar las pausas pendientes, pausado_en queda vacío ([]) y se actualiza estado_pedido (aprobado, rechazado o modificado_y_aprobado).
 
-4. Consultar equivalencias persistidas
+### 4. Consultar equivalencias persistidas
 
 GET /equivalencias
 
 Lista las equivalencias de productos almacenadas en la base SQLite.
 
-5. Probar los proveedores mock integrados
+### 5. Probar los proveedores mock integrados
 
 Endpoints HTTP servidos en el mismo puerto (8000) para simular catálogos externos:
 
@@ -152,7 +151,7 @@ GET /proveedor-b/buscar_producto?q=maped — Filtra el catálogo de Proveedor B 
 GET /proveedor-b/producto/B1 — Obtiene el producto B1 por ID (404 si no existe).
 
 
-Con esto te queda cubierto el recorrido completo (camino feliz, las 3 acciones HITL, persistencia y mocks).
+Con esto se ejecuta el recorrido completo (camino feliz, las 3 acciones HITL, persistencia y mocks.
 
 ---
 
@@ -230,7 +229,6 @@ flowchart TD
     class END,I,J fin;
     class K rechazo;
 ```
-
 
 -----
 
@@ -341,6 +339,14 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 * **Gestión de usuarios y autenticación:** La API no implementa login, roles ni control de permisos por usuario.
 
 ### Limitaciones conocidas
+## Alcance del MVP y Limitaciones Conocidas
+
+* **Procesamiento de a un producto por ejecución:** el flujo está optimizado y validado para procesar un único producto por `thread_id`. El procesamiento en lote (múltiples productos dentro de una misma ejecución) queda como próxima iteración.
+* **Catálogos de proveedores simulados (mock):** la búsqueda de productos y stock se realiza contra endpoints HTTP integrados con catálogos reducidos de prueba; no está conectado a APIs reales ni ERPs externos.
+* **Variabilidad en modo LLM real:** con `gemini-3.1-lite`, el nivel de confianza (`alta` / `media` / `baja`) y el disparo de pausas HITL no son deterministas y dependen tanto de las reglas del `SKILL.md` como de la cantidad de candidatos devueltos.
+
+* **Persistencia local:** el estado del grafo y las equivalencias se almacenan en SQLite local (`checkpoints.db`), pensado para entorno de demo/MVP sin autenticación ni gestión multiusuario.
+
 * **Dependencia de la calidad de la descripción inicial:** Cuando un producto no tiene una equivalencia previa en SQLite, la precisión del *matching* depende de los datos presentes en la descripción ingresada. Descripciones demasiado genéricas o sin marca/modelo derivan en baja confianza y requieren validación humana (HITL).
 * **Comparación basada únicamente en precio y stock:** El agente selecciona el proveedor de menor precio con stock disponible, pero no contempla variables logísticas reales como costos de envío/flete prorrateado, mínimos de compra por proveedor, plazos de entrega o descuentos por volumen/bulto cerrado.
 * **Persistencia local con SQLite:** La base de datos SQLite (tanto para `equivalencias_proveedores` como para los checkpoints de LangGraph) está pensada para ejecución local o en un único contenedor. En un despliegue productivo concurrente o multi-instancia sería necesario migrar a PostgreSQL.
