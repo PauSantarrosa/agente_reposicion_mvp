@@ -4,6 +4,18 @@ from google import genai
 from google.genai import types
 from src.config import settings
 
+# Acumulador simple de tokens de la última ejecución (nivel módulo)
+token_usage = {"prompt": 0, "output": 0}
+
+
+def reset_token_usage():
+    token_usage["prompt"] = 0
+    token_usage["output"] = 0
+
+
+def get_token_usage() -> dict:
+    return dict(token_usage)
+
 
 class LLMClient:
     def __init__(self):
@@ -44,6 +56,13 @@ class LLMClient:
                     temperature=0.0,
                 ),
             )
+            usage = getattr(response, "usage_metadata", None)
+            if usage:
+                token_usage["prompt"] += (usage.prompt_token_count or 0)
+                token_usage["output"] += (usage.candidates_token_count or 0) + (
+                    getattr(usage, "thoughts_token_count", 0) or 0
+                )
+
             return json.loads(response.text)
         except Exception as e:
             return {

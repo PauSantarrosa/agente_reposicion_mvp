@@ -289,17 +289,6 @@ uvicorn src.api:app --reload --port 8000
 Una vez levantado, accedé a la documentación interactiva (Swagger) en: `http://127.0.0.1:8000/docs`
 
 
-### 3. Ejecutar pruebas del flujo principal (E2E)
-
-Con el servidor corriendo en el puerto 8000:
-
-### Flujo E2E en modo mock (sin consumir cuota de Gemini)
-USE_REAL_GEMINI=false PYTHONPATH=. python3 tests/test_e2e_manual.py
-
-### Flujo E2E con Gemini real (requiere GOOGLE_API_KEY en .env)
-USE_REAL_GEMINI=true PYTHONPATH=. python3 tests/test_e2e_manual.py
-
-
 ---
 
 
@@ -310,11 +299,17 @@ USE_REAL_GEMINI=true PYTHONPATH=. python3 tests/test_e2e_manual.py
 ```bash
 pytest
 ```
+### 3. Ejecutar pruebas del flujo E2E manual
+Con el servidor corriendo en el puerto 8000:
+
+```bash
+python -m tests.test_e2e_manual
+```
 
 ### Ejecutar el conjunto de casos de evaluación y generar trazas en `eval/trazas.jsonl`:
 
 ```bash
-python eval/run_eval.py
+python -m eval.run_eval
 ```
 
 El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`output`/`total`), llamadas a tools, errores y métricas agregadas:
@@ -322,14 +317,21 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 - **Cantidad de reformulaciones**
 - **Ambigüedades detectadas (abstención correcta)**
 
+### Resultados de evaluación (`eval/run_eval.py` con Gemini real)
+
+ > La tasa de acierto de 50% en modo LLM real refleja la variabilidad propia del matching semántico frente a un catálogo acotado de prueba (que dispara reformulaciones y cambios en el `nivel_confianza` respecto del modo mock determinista).
+
+ > **Nota:** En modo mock (`USE_REAL_GEMINI=False`), los tokens y el costo reportados son `0` porque no se realizan llamadas a la API de Gemini. Los valores de la tabla corresponden a una corrida real con `gemini-3.1-flash-lite`.
+
+
 ### Métricas agregadas
 | Métrica | Valor (última corrida) |
 | --- | --- |
-| **Tasa de acierto (Task Success)** | 66.67% |
-| **Cantidad de reformulaciones** | 18 |
+| **Tasa de acierto (Task Success)** | 50.0% |
+| **Cantidad de reformulaciones** | 6 |
 | **Ambigüedades detectadas (abstención correcta)** | 1 |
-| **Latencia promedio** | 1.48 ms |
-| **Costo total estimado** | $0.000162 USD |
+| **Latencia promedio** | 1007.44 ms |
+| **Costo total estimado (tokens reales vía `usage_metadata`)** | $0.000982 USD |
 
 ### **Variabilidad en modo LLM real (`gemini-3.1-lite`) vs. mock:** 
 En las pruebas E2E con el modelo real, el nivel de confianza y el disparo de pausas HITL dependen tanto de las reglas del `SKILL.md` como de la cantidad de candidatos devueltos por el catálogo:

@@ -1,6 +1,6 @@
-{"id": 1, "latencia_ms": 854.968786239624, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
-{"id": 2, "latencia_ms": 771.5229988098145, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
-{"id": 3, "latencia_ms": 3672.0921993255615, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 3, "tool_calls": 1, "errores": null}
-{"id": 4, "latencia_ms": 3666.8829917907715, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
-{"id": 5, "latencia_ms": 640.2440071105957, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
-{"id": 6, "latencia_ms": 766.057014465332, "tokens_prompt": 120, "tokens_output": 60, "tokens_total": 180, "costo_usd": 2.7e-05, "cantidad_reformulaciones": 3, "tool_calls": 1, "errores": null}
+{"id": 1, "latencia_ms": 1659.14, "tokens_prompt": 455, "tokens_output": 38, "tokens_total": 493, "costo_usd": 0.000171, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
+{"id": 2, "latencia_ms": 1419.06, "tokens_prompt": 452, "tokens_output": 38, "tokens_total": 490, "costo_usd": 0.00017, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
+{"id": 3, "latencia_ms": 713.28, "tokens_prompt": 403, "tokens_output": 37, "tokens_total": 440, "costo_usd": 0.000156, "cantidad_reformulaciones": 3, "tool_calls": 1, "errores": null}
+{"id": 4, "latencia_ms": 792.28, "tokens_prompt": 451, "tokens_output": 37, "tokens_total": 488, "costo_usd": 0.000168, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
+{"id": 5, "latencia_ms": 589.92, "tokens_prompt": 425, "tokens_output": 38, "tokens_total": 463, "costo_usd": 0.000163, "cantidad_reformulaciones": 0, "tool_calls": 1, "errores": null}
+{"id": 6, "latencia_ms": 870.95, "tokens_prompt": 398, "tokens_output": 36, "tokens_total": 434, "costo_usd": 0.000153, "cantidad_reformulaciones": 3, "tool_calls": 1, "errores": null}
