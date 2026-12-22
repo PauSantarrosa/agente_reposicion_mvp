@@ -15,6 +15,8 @@ app = FastAPI(
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "checkpoints.db"
 
 
+import uuid
+
 @app.post(
     "/reposicion/iniciar",
     summary="Iniciar flujo de reposición",
@@ -22,10 +24,10 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "checkpoints.db"
 )
 async def iniciar_reposicion(data: ProductoInput):
     """Recibe una lista de productos pendientes e inicia el grafo de reposición."""
-    # Lógica para iniciar el grafo
-    thread_config = {"configurable": {"thread_id": "1"}}
+    thread_id = str(uuid.uuid4())
+    thread_config = {"configurable": {"thread_id": thread_id}}
     state = app_graph.invoke({"productos_pendientes": data.productos}, thread_config)
-    return {"status": "iniciado", "state": state}
+    return {"status": "iniciado", "thread_id": thread_id, "state": state}
 
 
 @app.get(

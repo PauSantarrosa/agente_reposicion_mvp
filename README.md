@@ -24,19 +24,6 @@ En el día a día, los códigos y las descripciones que manejan los proveedores 
 
 El sistema automatiza el proceso de reposición de punta a punta a partir de una lista de productos en stock mínimo:
 
-`Stock mínimo` → `Consulta de equivalencias conocidas` → `Búsqueda inteligente en proveedores` → `Matching de productos` → `Validación humana cuando corresponda` → `Comparación determinística de precios y stock` → `Propuesta de compra (draft)` → `HITL (aprobación final)` → `Generación del pedido`
-
-## Recorrido de Demo (Endpoints principales)
-
-1. **`POST /reposicion/iniciar`**: envía la lista de productos en stock mínimo y un `thread_id`. Ejecuta interpretación, consulta de equivalencias, búsqueda/reformulación y matching. Si hay ambigüedad, se pausa y devuelve la solicitud de validación.
-2. **`GET /reposicion/{thread_id}/estado`**: consulta el estado actual del workflow, pasos ejecutados y trazas.
-3. **`POST /reposicion/{thread_id}/validar`**: envía la decisión humana (`aprobar` | `modificar` | `rechazar`) para reanudar el flujo tras el HITL #1 (ambigüedad) y el HITL #2 (draft final de compra).
-4. **`GET /equivalencias`**: muestra las equivalencias confirmadas almacenadas en SQLite.
-
-
----
-
-## Arquitectura
 
 ### 1. Cómo buscar el producto
 
@@ -89,7 +76,7 @@ La próxima vez que se necesite reponer ese producto, el agente ya dispone de un
 
 ## Flujo y simulación de proveedores
 
-`Stock mínimo` → `Consulta de equivalencias conocidas` → `Búsqueda inteligente en proveedores` → `Matching de productos` → `Validación humana cuando corresponda` → `Comparación determinística de precios y stock` → `Propuesta de compra` → `HITL` → `Generación del pedido`
+`Stock mínimo` → `Consulta de equivalencias conocidas` → `Búsqueda inteligente en proveedores` → `Matching de productos` → `Validación humana cuando corresponda` → `Comparación determinística de precios y stock` → `Propuesta de compra (draft)` → `HITL (aprobación final)` → `Generación del pedido`
 
 Los proveedores están simulados mediante APIs locales (`mock_providers/`), reproduciendo intencionalmente escenarios reales difíciles:
 - Búsquedas que no devuelven resultados (`[]`)
@@ -102,28 +89,74 @@ Esto permite evaluar el desempeño del agente midiendo cuántas veces encuentra 
 
 El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estado/memoria persistente** y **Human-in-the-Loop (HITL)**.
 
-### Arquitectura del Grafo (`StateGraph`)
 
-```mermaid
-graph TD;
-    __start__([<p>__start__</p>]):::first
-    agente_resolucion(agente_resolucion)
-    hitl_validacion(hitl_validacion<hr/><small><em>__interrupt = before</em></small>)
-    consolidar_pedido(consolidar_pedido)
-    hitl_aprobacion_pedido(hitl_aprobacion_pedido<hr/><small><em>__interrupt = before</em></small>)
-    __end__([<p>__end__</p>]):::last
-    __start__ --> agente_resolucion;
-    agente_resolucion -.-> consolidar_pedido;
-    agente_resolucion -.-> hitl_validacion;
-    consolidar_pedido --> hitl_aprobacion_pedido;
-    hitl_validacion --> consolidar_pedido;
-    hitl_aprobacion_pedido --> __end__;
-    classDef default fill:#f2f0ff,line-height:1.2
-    classDef first fill-opacity:0
-    classDef last fill:#bfb6fc
-```
+## Recorrido de Demo (Endpoints principales)
 
-### Diagrama Flujo E2E
+## Recorrido de Demo (Endpoints principales)
+
+Con el servidor levantado en `http://127.0.0.1:8000`, abrir Swagger UI en **`/docs`**. Los endpoints están agrupados en tres secciones: **Agente**, **Base de datos** y **Proveedores (Mock)**.
+
+### 1. Iniciar el flujo de reposición
+**`POST /reposicion/iniciar`**
+
+Inicia una nueva ejecución del grafo generando un `thread_id` único (UUID) y guarda el estado en SQLite (`checkpoints.db`).
+
+```json
+{
+  "productos": ["Maped Greenlogic"]
+}
+
+Qué observar: la respuesta devuelve un thread_id y el estado parcial pausado en el nodo HITL correspondiente (hitl_aprobacion_pedido en modo mock, o hitl_validacion si el matching devuelve confianza media/baja).
+
+2. Consultar el estado de la ejecución
+
+GET /reposicion/{thread_id}/estado
+
+Reemplazar {thread_id} por el UUID devuelto en el paso anterior.
+
+Qué observar: muestra los candidatos recuperados de los proveedores, el resultado_matching generado aplicando la skill product-matching, los productos_confirmados y el draft_compra.
+3. Resolver la pausa Human-in-the-Loop (HITL)
+
+POST /reposicion/{thread_id}/validar
+
+Permite aprobar, modificar o rechazar la propuesta antes de continuar el grafo:
+
+Aprobar:
+
+{ "accion": "aprobar" }
+
+Rechazar:
+
+{ "accion": "rechazar" }
+
+{
+  "accion": "modificar",
+  "datos_modificados": { "item_modificado": "Maped Greenlogic", "cantidad": 10 }
+}
+
+Qué observar: al finalizar las pausas pendientes, pausado_en queda vacío ([]) y se actualiza estado_pedido (aprobado, rechazado o modificado_y_aprobado).
+
+4. Consultar equivalencias persistidas
+
+GET /equivalencias
+
+Lista las equivalencias de productos almacenadas en la base SQLite.
+
+5. Probar los proveedores mock integrados
+
+Endpoints HTTP servidos en el mismo puerto (8000) para simular catálogos externos:
+
+GET /proveedor-a/buscar_producto?q=abrochadora — Filtra el catálogo de Proveedor A por texto.
+GET /proveedor-a/producto/A1 — Obtiene el producto A1 por ID (404 si no existe).
+GET /proveedor-b/buscar_producto?q=maped — Filtra el catálogo de Proveedor B por texto.
+GET /proveedor-b/producto/B1 — Obtiene el producto B1 por ID (404 si no existe).
+
+
+Con esto te queda cubierto el recorrido completo (camino feliz, las 3 acciones HITL, persistencia y mocks).
+
+---
+
+## Arquitectura
 
 ### Arquitectura del Grafo (`StateGraph`)
 
@@ -160,7 +193,7 @@ flowchart TD
     VAL -- "Sí (match guardado)" --> ID["Consulta directa por ID<br/>GET /proveedor-X/producto/{id}"]
     ID --> F["consolidar_pedido<br/>(Determinístico: arma draft_compra)"]
     
-    VAL -- "No (sin equivalencia)" --> B["agente_resolucion<br/>(Consulta /buscar_producto?q=...<br/>+ Gemini 2.0 Flash)"]
+    VAL -- "No (sin equivalencia)" --> B["agente_resolucion<br/>(Consulta /buscar_producto?q=...<br/>+ gemini-3.1-flash-lite)"]
     
     B --> C{"¿Hay ambigüedad<br/>o baja confianza?"}
     
@@ -201,24 +234,6 @@ flowchart TD
 
 -----
 
-Grafo de Nodos:
-
-graph TD;
-        __start__([<p>__start__</p>]):::first
-        agente_resolucion(agente_resolucion)
-        hitl_validacion(hitl_validacion<hr/><small><em>__interrupt = before</em></small>)
-        consolidar_pedido(consolidar_pedido)
-        hitl_aprobacion_pedido(hitl_aprobacion_pedido<hr/><small><em>__interrupt = before</em></small>)
-        __end__([<p>__end__</p>]):::last
-        __start__ --> agente_resolucion;
-        agente_resolucion -.-> consolidar_pedido;
-        agente_resolucion -.-> hitl_validacion;
-        consolidar_pedido --> hitl_aprobacion_pedido;
-        hitl_validacion --> consolidar_pedido;
-        hitl_aprobacion_pedido --> __end__;
-        classDef default fill:#f2f0ff,line-height:1.2
-        classDef first fill-opacity:0
-        classDef last fill:#bfb6fc
 
 ### Decisiones técnicas principales
 
@@ -261,7 +276,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn src.api:app --reload --port 8000
 ```
-Una vez levantado, accedé a la documentación interactiva (Swagger) en: `http://localhost:8000/docs`
+Una vez levantado, accedé a la documentación interactiva (Swagger) en: `http://127.0.0.1:8000/docs`
 
 
 ### 3. Ejecutar pruebas del flujo principal (E2E) y evaluación

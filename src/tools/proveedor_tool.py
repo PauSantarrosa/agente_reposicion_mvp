@@ -3,9 +3,7 @@ from src.config import settings
 
 
 def buscar_producto(proveedor, query):
-    # El servidor mock está en el mismo puerto según el archivo docker-compose o la estructura
-    # Normalizamos el nombre del proveedor para la ruta
-    # Los endpoints definidos son: /proveedor-a/buscar_producto y /proveedor-b/buscar_producto
+    
     path_map = {
         "ProveedorA": "proveedor-a",
         "ProveedorB": "proveedor-b"
