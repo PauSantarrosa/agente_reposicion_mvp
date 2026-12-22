@@ -31,7 +31,7 @@ El agente aprovecha el LLM para interpretar la descripción original e identific
 
 **Ejemplo — descripción a buscar:** `ABROCHADORA MAPED GREENLOGIC`
 
-El modelo identifica:
+El modelo puede identificar:
 - **Tipo de producto:** Abrochadora
 - **Marca:** Maped
 - **Línea o modelo:** Greenlogic
@@ -93,6 +93,14 @@ El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estad
 
 ## Recorrido de Demo (Endpoints principales)
 
+Con el servidor levantado en `http://127.0.0.1:8000`, abrir Swagger UI en **`/docs`**:
+
+1. **`POST /reposicion/iniciar`**: envía la lista de productos en stock mínimo y **genera un `thread_id` único (UUID)**. Ejecuta interpretación, consulta de equivalencias, búsqueda/reformulación y matching. Si hay ambigüedad, se pausa en `hitl_validacion`; si la confianza es alta, avanza hasta `hitl_aprobacion_pedido`.
+2. **`GET /reposicion/{thread_id}/estado`**: consulta el estado actual del workflow, candidatos, `resultado_matching` y `draft_compra` para ese `thread_id`.
+3. **`POST /reposicion/{thread_id}/validar`**: envía la decisión humana (`aprobar` | `modificar` | `rechazar`) para reanudar el flujo tras el HITL #1 (ambigüedad) y el HITL #2 (draft final de compra).
+4. **`GET /equivalencias`**: muestra las equivalencias confirmadas almacenadas en SQLite.
+
+
 Con el servidor levantado en `http://127.0.0.1:8000`, abrir Swagger UI en **`/docs`**. Los endpoints están agrupados en tres secciones: **Agente**, **Base de datos** y **Proveedores (Mock)**.
 
 ### 1. Iniciar el flujo de reposición
@@ -114,6 +122,7 @@ GET /reposicion/{thread_id}/estado
 Reemplazar {thread_id} por el UUID devuelto en el paso anterior.
 
 Qué observar: muestra los candidatos recuperados de los proveedores, el resultado_matching generado aplicando la skill product-matching, los productos_confirmados y el draft_compra.
+
 ### 3. Resolver la pausa Human-in-the-Loop (HITL)
 
 POST /reposicion/{thread_id}/validar
@@ -121,17 +130,20 @@ POST /reposicion/{thread_id}/validar
 Permite aprobar, modificar o rechazar la propuesta antes de continuar el grafo:
 
 Aprobar:
-
+```json
 { "accion": "aprobar" }
-
+```
 Rechazar:
-
+```json
 { "accion": "rechazar" }
-
+```
+Modificar:
+```json
 {
   "accion": "modificar",
   "datos_modificados": { "item_modificado": "Maped Greenlogic", "cantidad": 10 }
 }
+```
 
 Qué observar: al finalizar las pausas pendientes, pausado_en queda vacío ([]) y se actualiza estado_pedido (aprobado, rechazado o modificado_y_aprobado).
 
@@ -151,7 +163,7 @@ GET /proveedor-b/buscar_producto?q=maped — Filtra el catálogo de Proveedor B 
 GET /proveedor-b/producto/B1 — Obtiene el producto B1 por ID (404 si no existe).
 
 
-Con esto se ejecuta el recorrido completo (camino feliz, las 3 acciones HITL, persistencia y mocks.
+Con esto se ejecuta el recorrido completo del camino feliz, las 3 acciones HITL, persistencia y mocks.
 
 ---
 
@@ -277,7 +289,7 @@ uvicorn src.api:app --reload --port 8000
 Una vez levantado, accedé a la documentación interactiva (Swagger) en: `http://127.0.0.1:8000/docs`
 
 
-### 3. Ejecutar pruebas del flujo principal (E2E) y evaluación
+### 3. Ejecutar pruebas del flujo principal (E2E)
 
 Con el servidor corriendo en el puerto 8000:
 
@@ -290,14 +302,6 @@ USE_REAL_GEMINI=true PYTHONPATH=. python3 tests/test_e2e_manual.py
 
 ---
 
-## Uso
-
-Al menos un ejemplo para reproducir el
-recorrido principal.
-
-
-
----
 
 ## Tests y evaluación
 
@@ -327,9 +331,17 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 | **Latencia promedio** | 1.48 ms |
 | **Costo total estimado** | $0.000162 USD |
 
+### **Variabilidad en modo LLM real (`gemini-3.1-lite`) vs. mock:** 
+En las pruebas E2E con el modelo real, el nivel de confianza y el disparo de pausas HITL dependen tanto de las reglas del `SKILL.md` como de la cantidad de candidatos devueltos por el catálogo:
+
+  * **Caso `"abrochadora"`:** en **mock** se fuerza confianza `media` (`requiere_validacion_humana: true`) y pausa en `hitl_validacion`. 
+  En **Gemini real**, al recibir un único candidato coincidente (`A1: ABROCHADORA MAPED GREEN`), asignó confianza `alta` (`requiere_validacion_humana: false`) y avanzó directo a generar el `draft_compra` y pausar en `hitl_aprobacion_pedido`.
+  * **Caso `"Maped Greenlogic"`:** en **mock** devuelve confianza `alta` y pasa directo al draft. En **Gemini real**, al recibir dos candidatos similares (`A1` y `B1`), asignó confianza `media` y activó la pausa preventiva en `hitl_validacion`.
+
+
 ---
 
-## 13. Limitaciones
+## 13. Limitaciones conocidas
 
 ### Aspectos fuera de alcance en este MVP
 * **Integración con portales B2B reales:** Los proveedores (`Proveedor A` y `Proveedor B`) están simulados mediante APIs locales con FastAPI (`mock_providers`). La conexión a sitios web reales con autenticación (usuario/contraseña, cookies persistentes, CAPTCHA o scraping con Playwright) queda fuera del alcance de esta versión.
@@ -338,8 +350,8 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 * **Interfaz gráfica dedicada:** La interacción se realiza a través del Swagger UI de FastAPI (`/docs`) o peticiones HTTP. No se incluye un frontend web ni un bot de WhatsApp/Telegram.
 * **Gestión de usuarios y autenticación:** La API no implementa login, roles ni control de permisos por usuario.
 
-### Limitaciones conocidas
-## Alcance del MVP y Limitaciones Conocidas
+
+### Alcance del MVP y Limitaciones Conocidas
 
 * **Procesamiento de a un producto por ejecución:** el flujo está optimizado y validado para procesar un único producto por `thread_id`. El procesamiento en lote (múltiples productos dentro de una misma ejecución) queda como próxima iteración.
 * **Catálogos de proveedores simulados (mock):** la búsqueda de productos y stock se realiza contra endpoints HTTP integrados con catálogos reducidos de prueba; no está conectado a APIs reales ni ERPs externos.
