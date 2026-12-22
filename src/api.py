@@ -1,24 +1,51 @@
+import sqlite3
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
-from src.schemas import ProductoInput, DecisionHumana
-from src.graph import app_graph
 from langgraph.types import Command
+from src.graph import app_graph
+from src.schemas import DecisionHumana, ProductoInput
 
-app = FastAPI()
+app = FastAPI(
+    title="Agente de Reposición de Inventario",
+    description="API del agente LangGraph con pausas HITL, consulta de equivalencias en SQLite y mocks de proveedores integrados.",
+    version="1.0.0",
+)
 
-@app.post("/reposicion/iniciar")
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "checkpoints.db"
+
+
+@app.post(
+    "/reposicion/iniciar",
+    summary="Iniciar flujo de reposición",
+    tags=["Agente"],
+)
 async def iniciar_reposicion(data: ProductoInput):
+    """Recibe una lista de productos pendientes e inicia el grafo de reposición."""
     # Lógica para iniciar el grafo
     thread_config = {"configurable": {"thread_id": "1"}}
     state = app_graph.invoke({"productos_pendientes": data.productos}, thread_config)
     return {"status": "iniciado", "state": state}
 
-@app.get("/reposicion/{thread_id}/estado")
+
+@app.get(
+    "/reposicion/{thread_id}/estado",
+    summary="Consultar estado del hilo",
+    tags=["Agente"],
+)
 async def obtener_estado(thread_id: str):
+    """Devuelve el estado actual del grafo para un `thread_id` específico."""
     state = app_graph.get_state({"configurable": {"thread_id": thread_id}})
     return {"state": state.values}
 
-@app.post("/reposicion/{thread_id}/validar")
+
+@app.post(
+    "/reposicion/{thread_id}/validar",
+    summary="Resolver pausa HITL",
+    tags=["Agente"],
+)
 async def validar(thread_id: str, decision: DecisionHumana):
+    """Envía la decisión humana (`aprobar`, `modificar` o `rechazar`) y reanuda el grafo si está pausado."""
     config = {"configurable": {"thread_id": thread_id}}
     grafo = app_graph
 
@@ -52,13 +79,14 @@ async def validar(thread_id: str, decision: DecisionHumana):
         "draft_compra": valores.get("draft_compra"),
     }
 
-import sqlite3
-from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "checkpoints.db"
-
-@app.get("/equivalencias")
+@app.get(
+    "/equivalencias",
+    summary="Listar equivalencias guardadas",
+    tags=["Base de datos"],
+)
 async def listar_equivalencias():
+    """Consulta todas las equivalencias de productos almacenadas en SQLite."""
     if not DB_PATH.exists():
         return {"equivalencias": []}
 
@@ -72,3 +100,71 @@ async def listar_equivalencias():
     finally:
         conn.close()
 
+
+# --- Catálogos y lógica mock de proveedores ---
+
+CATALOGO_PROVEEDOR_A = [
+    {"id": "A1", "descripcion": "ABROCHADORA MAPED GREEN", "stock": 10},
+]
+
+CATALOGO_PROVEEDOR_B = [
+    {"id": "B1", "descripcion": "ABROCH. MAPED MINI", "stock": 5},
+]
+
+
+def buscar_en_catalogo(catalogo: list[dict], q: str) -> list[dict]:
+    q_lower = q.lower().strip()
+    palabras = [p for p in q_lower.split() if p]
+    if not palabras:
+        return []
+    return [
+        item for item in catalogo
+        if any(p in item["descripcion"].lower() for p in palabras)
+    ]
+
+
+def buscar_por_id(catalogo: list[dict], producto_id: str) -> dict:
+    for item in catalogo:
+        if item["id"].lower() == producto_id.lower():
+            return item
+    raise HTTPException(status_code=404, detail=f"Producto '{producto_id}' no encontrado")
+
+
+@app.get(
+    "/proveedor-a/buscar_producto",
+    summary="Buscar en Proveedor A",
+    tags=["Proveedores (Mock)"],
+)
+async def buscar_a(q: str):
+    """Filtra productos del catálogo de Proveedor A por coincidencia de texto en la descripción."""
+    return buscar_en_catalogo(CATALOGO_PROVEEDOR_A, q)
+
+
+@app.get(
+    "/proveedor-a/producto/{producto_id}",
+    summary="Obtener producto por ID (Proveedor A)",
+    tags=["Proveedores (Mock)"],
+)
+async def obtener_por_id_a(producto_id: str):
+    """Obtiene un producto específico de Proveedor A usando su ID (404 si no existe)."""
+    return buscar_por_id(CATALOGO_PROVEEDOR_A, producto_id)
+
+
+@app.get(
+    "/proveedor-b/buscar_producto",
+    summary="Buscar en Proveedor B",
+    tags=["Proveedores (Mock)"],
+)
+async def buscar_b(q: str):
+    """Filtra productos del catálogo de Proveedor B por coincidencia de texto en la descripción."""
+    return buscar_en_catalogo(CATALOGO_PROVEEDOR_B, q)
+
+
+@app.get(
+    "/proveedor-b/producto/{producto_id}",
+    summary="Obtener producto por ID (Proveedor B)",
+    tags=["Proveedores (Mock)"],
+)
+async def obtener_por_id_b(producto_id: str):
+    """Obtiene un producto específico de Proveedor B usando su ID (404 si no existe)."""
+    return buscar_por_id(CATALOGO_PROVEEDOR_B, producto_id)

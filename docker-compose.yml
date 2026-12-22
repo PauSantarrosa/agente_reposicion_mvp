@@ -9,12 +9,4 @@ services:
     environment:
       - DATABASE_URL=sqlite:///./data/agente.db
       - USE_REAL_GEMINI=false
-    depends_on:
-      - mock_providers
-  mock_providers:
-    build: .
-    command: uvicorn mock_providers.main:app --host 0.0.0.0 --port 8001
-    ports:
-      - "8001:8001"
-    volumes:
-      - .:/app
+      - PROVEEDOR_API_URL=http://127.0.0.1:8000

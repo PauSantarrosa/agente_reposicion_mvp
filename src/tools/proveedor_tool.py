@@ -1,6 +1,7 @@
 import httpx
 from src.config import settings
 
+
 def buscar_producto(proveedor, query):
     # El servidor mock está en el mismo puerto según el archivo docker-compose o la estructura
     # Normalizamos el nombre del proveedor para la ruta

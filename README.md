@@ -102,39 +102,106 @@ Esto permite evaluar el desempeño del agente midiendo cuántas veces encuentra 
 
 El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estado/memoria persistente** y **Human-in-the-Loop (HITL)**.
 
-### Diagrama Flujo
+### Arquitectura del Grafo (`StateGraph`)
+
+```mermaid
+graph TD;
+    __start__([<p>__start__</p>]):::first
+    agente_resolucion(agente_resolucion)
+    hitl_validacion(hitl_validacion<hr/><small><em>__interrupt = before</em></small>)
+    consolidar_pedido(consolidar_pedido)
+    hitl_aprobacion_pedido(hitl_aprobacion_pedido<hr/><small><em>__interrupt = before</em></small>)
+    __end__([<p>__end__</p>]):::last
+    __start__ --> agente_resolucion;
+    agente_resolucion -.-> consolidar_pedido;
+    agente_resolucion -.-> hitl_validacion;
+    consolidar_pedido --> hitl_aprobacion_pedido;
+    hitl_validacion --> consolidar_pedido;
+    hitl_aprobacion_pedido --> __end__;
+    classDef default fill:#f2f0ff,line-height:1.2
+    classDef first fill-opacity:0
+    classDef last fill:#bfb6fc
+```
+
+### Diagrama Flujo E2E
+
+### Arquitectura del Grafo (`StateGraph`)
+
+```mermaid
+graph TD;
+    __start__([<p>__start__</p>]):::first
+    agente_resolucion(agente_resolucion)
+    hitl_validacion(hitl_validacion<hr/><small><em>__interrupt = before</em></small>)
+    consolidar_pedido(consolidar_pedido)
+    hitl_aprobacion_pedido(hitl_aprobacion_pedido<hr/><small><em>__interrupt = before</em></small>)
+    __end__([<p>__end__</p>]):::last
+    __start__ --> agente_resolucion;
+    agente_resolucion -.-> consolidar_pedido;
+    agente_resolucion -.-> hitl_validacion;
+    consolidar_pedido --> hitl_aprobacion_pedido;
+    hitl_validacion --> consolidar_pedido;
+    hitl_aprobacion_pedido --> __end__;
+    classDef default fill:#f2f0ff,line-height:1.2
+    classDef first fill-opacity:0
+    classDef last fill:#bfb6fc
+```
+
+- **`agente_resolucion`**: verifica de forma determinística si existe una equivalencia guardada en SQLite (si existe, consulta directo por ID al proveedor sin llamar al LLM). Si no existe, ejecuta la búsqueda por texto con reformulación usando Gemini.
+- **`hitl_validacion`** (`interrupt_before`): pausa para validación humana cuando hay ambigüedad o baja confianza.
+- **`consolidar_pedido`**: nodo determinístico que arma el `draft_compra`.
+- **`hitl_aprobacion_pedido`** (`interrupt_before`): pausa final para aprobar, modificar o rechazar el pedido antes de llegar a `__end__`.
+
+### Diagrama Flujo E2E
 
 ```mermaid
 flowchart TD
-    U[Usuario / Dueño de librería] -->|Lista de stock mínimo| API[FastAPI - api_agente]
-    API --> G[Orquestador LangGraph + SqliteSaver]
+    A(["POST /reposicion/iniciar<br/>(productos_pendientes, thread_id)"]) --> VAL{"¿Validación entrada OK<br/>y existe equivalencia<br/>en BD SQLite?"}
+    
+    VAL -- "Sí (match guardado)" --> ID["Consulta directa por ID<br/>GET /proveedor-X/producto/{id}"]
+    ID --> F["consolidar_pedido<br/>(Determinístico: arma draft_compra)"]
+    
+    VAL -- "No (sin equivalencia)" --> B["agente_resolucion<br/>(Consulta /buscar_producto?q=...<br/>+ Gemini 2.0 Flash)"]
+    
+    B --> C{"¿Hay ambigüedad<br/>o baja confianza?"}
+    
+    C -- "Sí" --> D[["⏸ PAUSA: hitl_validacion<br/>(Validación de producto)"]]
+    D --> E["POST /reposicion/{thread_id}/validar<br/>(Guarda nueva equivalencia en BD)"]
+    E --> F
+    
+    C -- "No (match claro o<br/>3 intentos agotados)" --> F
+    
+    F --> G[["⏸ PAUSA: hitl_aprobacion_pedido<br/>(pausado_en = ['hitl_aprobacion_pedido'])"]]
+    
+    G -. "Consulta estado<br/>GET /reposicion/{thread_id}/estado" .-> G
+    G --> H["POST /reposicion/{thread_id}/validar<br/>(decision.accion)"]
+    
+    H -- "aprobar" --> I["pedido_aprobado = True<br/>estado_pedido = 'aprobado'"]
+    H -- "modificar" --> J["Actualiza draft_compra<br/>pedido_aprobado = True<br/>estado_pedido = 'modificado_y_aprobado'"]
+    H -- "rechazar" --> K["pedido_aprobado = False<br/>estado_pedido = 'rechazado'"]
+    
+    I --> END(["END (pausado_en = [])"])
+    J --> END
+    K --> END
 
-    G --> V[Validación de entrada]
-    V --> M{¿Existe equivalencia<br/>en SQLite?}
+    classDef agente fill:#e7f3ff,stroke:#0d6efd,stroke-width:2px,color:#000;
+    classDef determ fill:#e9ecef,stroke:#495057,stroke-width:2px,color:#000;
+    classDef pausa fill:#fff3cd,stroke:#d39e00,stroke-width:2px,color:#000;
+    classDef endpoint fill:#f0f4ff,stroke:#0d6efd,stroke-width:1px,color:#000;
+    classDef fin fill:#d1e7dd,stroke:#198754,stroke-width:2px,color:#000;
+    classDef rechazo fill:#f8d7da,stroke:#dc3545,stroke-width:1px,color:#000;
 
-    M -->|Sí| C[Tool: consultar_por_codigo]
-    M -->|No| I[LLM: Interpretar descripción<br/>Structured Outputs]
-
-    I --> B[Tool: buscar_producto<br/>Proveedor A y B - Mock APIs]
-    B --> R{¿Resultados útiles?}
-    R -->|No y quedan intentos| REF[Reformular query]
-    REF --> B
-    R -->|Sí / Límite alcanzado| SK[Skill: product-matching<br/>SKILL.md + references/]
-
-    SK --> CONF{¿Confianza alta?}
-    CONF -->|No / Ambiguo| HITL1[HITL #1: Validación humana<br/>interrupt]
-    HITL1 -->|Aprobado / Modificado| SAVE[(SQLite:<br/>equivalencias_proveedores)]
-    CONF -->|Sí| SAVE
-
-    C --> CMP[Comparación determinística<br/>de precio y stock]
-    SAVE --> CMP
-
-    CMP --> DRAFT[Armado de draft de compra<br/>por proveedor]
-    DRAFT --> HITL2[HITL #2: Aprobación de pedido<br/>interrupt]
-    HITL2 -->|Aprobado| FIN[Pedido generado]
+    class B agente;
+    class VAL,ID,F determ;
+    class D,G pausa;
+    class A,E,H endpoint;
+    class END,I,J fin;
+    class K rechazo;
 ```
 
-### Grafo nodos
+
+-----
+
+Grafo de Nodos:
 
 graph TD;
         __start__([<p>__start__</p>]):::first
@@ -167,17 +234,18 @@ graph TD;
 
 ### 1. Configurar variables de entorno
 
-Copia el archivo de ejemplo y ajusta tus variables (nunca subas credenciales reales al repositorio):
+Copia el archivo de ejemplo y ajusta tus variables:
 
 ```bash
 cp .env.example .env
 ```
-
 Variables principales en `.env`:
+
 ```env
 USE_REAL_GEMINI=false
 GEMINI_API_KEY=tu_api_key_aqui
 ```
+La API del agente y los endpoints mock de proveedores están consolidados en un único servicio en el puerto `8000`, por lo que solo necesitás levantar **un servidor**.
 
 ### 2. Opción A — Ejecución con Docker Compose (recomendada)
 
@@ -185,16 +253,27 @@ GEMINI_API_KEY=tu_api_key_aqui
 docker compose up --build
 ```
 
-La API interactiva (Swagger UI) quedará disponible en: `http://localhost:8000/docs`
-
-### 3. Opción B — Ejecución local
+### 3. Opción B — Ejecución local (sin Docker)
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate   # En Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -r requirements.txt
-pytest
+uvicorn src.api:app --reload --port 8000
 ```
+Una vez levantado, accedé a la documentación interactiva (Swagger) en: `http://localhost:8000/docs`
+
+
+### 3. Ejecutar pruebas del flujo principal (E2E) y evaluación
+
+Con el servidor corriendo en el puerto 8000:
+
+### Flujo E2E en modo mock (sin consumir cuota de Gemini)
+USE_REAL_GEMINI=false PYTHONPATH=. python3 tests/test_e2e_manual.py
+
+### Flujo E2E con Gemini real (requiere GOOGLE_API_KEY en .env)
+USE_REAL_GEMINI=true PYTHONPATH=. python3 tests/test_e2e_manual.py
+
 
 ---
 
@@ -209,13 +288,13 @@ recorrido principal.
 
 ## Tests y evaluación
 
-Ejecutar pruebas unitarias y de workflow:
+### Ejecutar pruebas unitarias:
 
 ```bash
 pytest
 ```
 
-Ejecutar el conjunto de casos de evaluación y generar trazas en `eval/trazas.jsonl`:
+### Ejecutar el conjunto de casos de evaluación y generar trazas en `eval/trazas.jsonl`:
 
 ```bash
 python eval/run_eval.py
