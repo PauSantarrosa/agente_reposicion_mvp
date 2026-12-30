@@ -9,7 +9,7 @@ from src.schemas import DecisionHumana, ProductoInput
 app = FastAPI(
     title="Agente de Reposición de Inventario",
     description="API del agente LangGraph con pausas HITL, consulta de equivalencias en SQLite y mocks de proveedores integrados.",
-    version="1.0.0",
+    version="1.0.4",
 )
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "checkpoints.db"

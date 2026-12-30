@@ -1,13 +1,16 @@
+import uuid
 from dotenv import load_dotenv
 load_dotenv()
 
 from src.graph import get_graph
 
+def nuevo_thread(prefijo: str) -> dict:
+    return {"configurable": {"thread_id": f"{prefijo}-{uuid.uuid4().hex[:8]}"}}
 
 def run_normal():
     print("\n=== 1. CAMINO NORMAL (Maped Greenlogic) ===")
     app = get_graph()
-    config = {"configurable": {"thread_id": "e2e_normal_1"}}
+    config = nuevo_thread("e2e_normal_1")
     res = app.invoke(
         {"productos_pendientes": ["Maped Greenlogic"], "intentos": 0, "cantidad_reformulaciones": 0},
         config,
@@ -24,7 +27,7 @@ def run_normal():
 def run_ambiguo():
     print("\n=== 2. CAMINO AMBIGUO (abrochadora) ===")
     app = get_graph()
-    config = {"configurable": {"thread_id": "e2e_ambiguo_1"}}
+    config = nuevo_thread("e2e_ambiguo_1")
     res = app.invoke(
         {"productos_pendientes": ["abrochadora"], "intentos": 0, "cantidad_reformulaciones": 0},
         config,
@@ -48,7 +51,7 @@ def run_ambiguo():
 def run_rechazado():
     print("\n=== 3. CAMINO RECHAZADO (Maped Greenlogic) ===")
     app = get_graph()
-    config = {"configurable": {"thread_id": "e2e_rechazado_1"}}
+    config = nuevo_thread("e2e_rechazado_1")
     app.invoke(
         {"productos_pendientes": ["Maped Greenlogic"], "intentos": 0, "cantidad_reformulaciones": 0},
         config,
@@ -64,7 +67,7 @@ def run_rechazado():
 def run_modificar():
     print("\n=== 4. CAMINO MODIFICAR (HITL) ===")
     app = get_graph()
-    config = {"configurable": {"thread_id": "e2e_modificar_1"}}
+    config = nuevo_thread("e2e_modificar_1")
     app.invoke(
         {"productos_pendientes": ["Maped Greenlogic"], "intentos": 0, "cantidad_reformulaciones": 0},
         config,
@@ -86,7 +89,7 @@ def run_modificar():
 def run_multiple():
     print("\n=== 5. CAMINO MÚLTIPLE (2 productos) ===")
     app = get_graph()
-    config = {"configurable": {"thread_id": "e2e_multiple_1"}}
+    config = nuevo_thread("e2e_multiple_1")
     res = app.invoke(
         {
             "productos_pendientes": ["Maped Greenlogic", "abrochadora"],

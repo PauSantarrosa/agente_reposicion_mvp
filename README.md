@@ -22,7 +22,13 @@ En el día a día, los códigos y las descripciones que manejan los proveedores 
 
 ## Descripción
 
-El sistema automatiza el proceso de reposición de punta a punta a partir de una lista de productos en stock mínimo:
+Este MVP automatiza el **núcleo de decisión del proceso de reposición** —búsqueda, matching semántico y armado del borrador de pedido— a partir de un producto ingresado por API (`POST /reposicion/iniciar`):
+
+- Consulta los catálogos simulados de proveedores (`Proveedor A` y `Proveedor B`) y compara precio y stock disponible.
+- Resuelve el matching semántico con Gemini (`gemini-3.1-flash-lite`) y reutiliza equivalencias ya confirmadas en SQLite.
+- Dispara una pausa de validación humana (HITL) cuando la confianza es media/baja o el producto es ambiguo.
+- Genera un borrador de compra (`draft_compra`) listo para revisión, dejando fuera de este MVP la lectura directa del stock y el envío automático de órdenes reales (con la arquitectura preparada para extenderse hacia el flujo punta a punta en futuras iteraciones).
+
 
 
 ### 1. Cómo buscar el producto
@@ -93,14 +99,6 @@ El proyecto integra **tools**, **Agent Skills**, **structured outputs**, **estad
 
 ## Recorrido de Demo (Endpoints principales)
 
-Con el servidor levantado en `http://127.0.0.1:8000`, abrir Swagger UI en **`/docs`**:
-
-1. **`POST /reposicion/iniciar`**: envía la lista de productos en stock mínimo y **genera un `thread_id` único (UUID)**. Ejecuta interpretación, consulta de equivalencias, búsqueda/reformulación y matching. Si hay ambigüedad, se pausa en `hitl_validacion`; si la confianza es alta, avanza hasta `hitl_aprobacion_pedido`.
-2. **`GET /reposicion/{thread_id}/estado`**: consulta el estado actual del workflow, candidatos, `resultado_matching` y `draft_compra` para ese `thread_id`.
-3. **`POST /reposicion/{thread_id}/validar`**: envía la decisión humana (`aprobar` | `modificar` | `rechazar`) para reanudar el flujo tras el HITL #1 (ambigüedad) y el HITL #2 (draft final de compra).
-4. **`GET /equivalencias`**: muestra las equivalencias confirmadas almacenadas en SQLite.
-
-
 Con el servidor levantado en `http://127.0.0.1:8000`, abrir Swagger UI en **`/docs`**. Los endpoints están agrupados en tres secciones: **Agente**, **Base de datos** y **Proveedores (Mock)**.
 
 ### 1. Iniciar el flujo de reposición
@@ -117,7 +115,7 @@ Qué observar: la respuesta devuelve un thread_id y el estado parcial pausado en
 
 ### 2. Consultar el estado de la ejecución
 
-GET /reposicion/{thread_id}/estado
+**`GET /reposicion/{thread_id}/estado`**
 
 Reemplazar {thread_id} por el UUID devuelto en el paso anterior.
 
@@ -125,7 +123,7 @@ Qué observar: muestra los candidatos recuperados de los proveedores, el resulta
 
 ### 3. Resolver la pausa Human-in-the-Loop (HITL)
 
-POST /reposicion/{thread_id}/validar
+**`POST /reposicion/{thread_id}/validar`**
 
 Permite aprobar, modificar o rechazar la propuesta antes de continuar el grafo:
 
@@ -149,7 +147,7 @@ Qué observar: al finalizar las pausas pendientes, pausado_en queda vacío ([]) 
 
 ### 4. Consultar equivalencias persistidas
 
-GET /equivalencias
+**`GET /equivalencias`**
 
 Lista las equivalencias de productos almacenadas en la base SQLite.
 
@@ -157,10 +155,13 @@ Lista las equivalencias de productos almacenadas en la base SQLite.
 
 Endpoints HTTP servidos en el mismo puerto (8000) para simular catálogos externos:
 
-GET /proveedor-a/buscar_producto?q=abrochadora — Filtra el catálogo de Proveedor A por texto.
-GET /proveedor-a/producto/A1 — Obtiene el producto A1 por ID (404 si no existe).
-GET /proveedor-b/buscar_producto?q=maped — Filtra el catálogo de Proveedor B por texto.
-GET /proveedor-b/producto/B1 — Obtiene el producto B1 por ID (404 si no existe).
+**`GET /proveedor-a/buscar_producto?q=abrochadora`** — Filtra el catálogo de Proveedor A por texto.
+
+**`GET /proveedor-a/producto/A1`** — Obtiene el producto A1 por ID (404 si no existe).
+
+**`GET /proveedor-b/buscar_producto?q=maped`** — Filtra el catálogo de Proveedor B por texto.
+
+**`GET /proveedor-b/producto/B1`** — Obtiene el producto B1 por ID (404 si no existe).
 
 
 Con esto se ejecuta el recorrido completo del camino feliz, las 3 acciones HITL, persistencia y mocks.
@@ -247,11 +248,11 @@ flowchart TD
 
 ### Decisiones técnicas principales
 
-- **LangGraph + `SqliteSaver`:** permite modelar el ciclo de búsqueda/reformulación con estado explícito, persistir checkpoints en disco y pausar/reanudar el flujo con `interrupt()` y `Command(resume=...)` para los dos puntos de HITL.
+- **LangGraph:** modela el ciclo de búsqueda y reformulación con estado explícito y permite pausar/reanudar el flujo con `interrupt_before` (`hitl_validacion` y `hitl_aprobacion_pedido`) para los dos puntos de HITL.
 - **Agent Skills (`skills/product-matching/`):** desacopla el conocimiento de dominio del código fuente mediante `SKILL.md` (frontmatter YAML + instrucciones) y `references/` cargados bajo demanda (*Progressive Disclosure*).
 - **Gemini `gemini-3.1-flash-lite` con modo simulado (`USE_REAL_GEMINI=false`):** permite correr tests y evaluaciones de forma reproducible y sin costo de cuota.
-- **SQLite:** resuelve sin infraestructura externa tanto la memoria de negocio (`equivalencias_proveedores`) como los checkpoints del grafo.
-- **Docker Compose:** garantiza ejecución reproducible levantando el servicio del agente y el servicio mock de proveedores.
+- **SQLite (`SqliteSaver` + memoria de negocio):** resuelve sin infraestructura externa tanto la persistencia de checkpoints del grafo como la tabla `equivalencias_proveedores` en un único archivo local (`checkpoints.db`).
+- **Docker Compose:** garantiza una ejecución reproducible al empaquetar el servicio (API del agente y mocks) con todas sus dependencias en un contenedor aislado, evitando configuraciones locales.
 
 ---
 
@@ -273,6 +274,8 @@ GEMINI_API_KEY=tu_api_key_aqui
 La API del agente y los endpoints mock de proveedores están consolidados en un único servicio en el puerto `8000`, por lo que solo necesitás levantar **un servidor**.
 
 ### 2. Opción A — Ejecución con Docker Compose (recomendada)
+
+> **Prerrequisito:** tener Docker en ejecución (**Docker Desktop** abierto en macOS/Windows, o **Docker Engine** activo en Linux).
 
 ```bash
 docker compose up --build
@@ -299,7 +302,7 @@ Una vez levantado, accedé a la documentación interactiva (Swagger) en: `http:/
 ```bash
 pytest
 ```
-### 3. Ejecutar pruebas del flujo E2E manual
+### Ejecutar pruebas del flujo E2E manual
 Con el servidor corriendo en el puerto 8000:
 
 ```bash
@@ -323,6 +326,8 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 
  > **Nota:** En modo mock (`USE_REAL_GEMINI=False`), los tokens y el costo reportados son `0` porque no se realizan llamadas a la API de Gemini. Los valores de la tabla corresponden a una corrida real con `gemini-3.1-flash-lite`.
 
+ > **Variabilidad en modo LLM real:** con `gemini-3.1-flash-lite`, el nivel de confianza (`alta` / `media` / `baja`) y el disparo de pausas HITL no son deterministas y dependen tanto de las reglas del `SKILL.md` como de la cantidad de candidatos devueltos.
+
 
 ### Métricas agregadas
 | Métrica | Valor (última corrida) |
@@ -333,7 +338,7 @@ El reporte registra por caso: latencia (`ms`), consumo de tokens (`prompt`/`outp
 | **Latencia promedio** | 1007.44 ms |
 | **Costo total estimado (tokens reales vía `usage_metadata`)** | $0.000982 USD |
 
-### **Variabilidad en modo LLM real (`gemini-3.1-lite`) vs. mock:** 
+### **Variabilidad en modo LLM real (`gemini-3.1-flash-lite`) vs. mock:** 
 En las pruebas E2E con el modelo real, el nivel de confianza y el disparo de pausas HITL dependen tanto de las reglas del `SKILL.md` como de la cantidad de candidatos devueltos por el catálogo:
 
   * **Caso `"abrochadora"`:** en **mock** se fuerza confianza `media` (`requiere_validacion_humana: true`) y pausa en `hitl_validacion`. 
@@ -343,25 +348,16 @@ En las pruebas E2E con el modelo real, el nivel de confianza y el disparo de pau
 
 ---
 
-## 13. Limitaciones conocidas
+## Limitaciones conocidas
 
-### Aspectos fuera de alcance en este MVP
-* **Integración con portales B2B reales:** Los proveedores (`Proveedor A` y `Proveedor B`) están simulados mediante APIs locales con FastAPI (`mock_providers`). La conexión a sitios web reales con autenticación (usuario/contraseña, cookies persistentes, CAPTCHA o scraping con Playwright) queda fuera del alcance de esta versión.
-* **Emisión automática de órdenes de compra:** El agente genera y valida un *draft* de compra agrupado por proveedor, pero no envía pedidos ni dispara pagos ni correos reales.
-* **Lectura directa del sistema de stock:** La lista de productos a reponer se recibe como entrada en la API (`POST /reposicion/iniciar`); no se conecta directamente a un ERP, POS o planilla Excel en producción.
-* **Interfaz gráfica dedicada:** La interacción se realiza a través del Swagger UI de FastAPI (`/docs`) o peticiones HTTP. No se incluye un frontend web ni un bot de WhatsApp/Telegram.
-* **Gestión de usuarios y autenticación:** La API no implementa login, roles ni control de permisos por usuario.
+* **Proveedores simulados:** `Proveedor A` y `Proveedor B` están implementados como mocks locales con FastAPI (`mock_providers`), no contra portales B2B reales.
+* **Procesamiento de a un producto por ejecución:** el flujo está optimizado y validado para procesar un único producto por `thread_id`.
+* **Persistencia local con SQLite:** tanto las equivalencias (`equivalencias_proveedores`) como los checkpoints de LangGraph se almacenan en `checkpoints.db`, pensado para demo/MVP en un único contenedor. En un despliegue productivo concurrente o multi-instancia sería necesario migrar a PostgreSQL.
+* **Sin interfaz gráfica ni autenticación:** la interacción se realiza vía Swagger UI (`/docs`) o peticiones HTTP, y la API no implementa login, roles ni permisos de usuario.
 
+## Próximos pasos / Mejoras futuras
 
-### Alcance del MVP y Limitaciones Conocidas
-
-* **Procesamiento de a un producto por ejecución:** el flujo está optimizado y validado para procesar un único producto por `thread_id`. El procesamiento en lote (múltiples productos dentro de una misma ejecución) queda como próxima iteración.
-* **Catálogos de proveedores simulados (mock):** la búsqueda de productos y stock se realiza contra endpoints HTTP integrados con catálogos reducidos de prueba; no está conectado a APIs reales ni ERPs externos.
-* **Variabilidad en modo LLM real:** con `gemini-3.1-lite`, el nivel de confianza (`alta` / `media` / `baja`) y el disparo de pausas HITL no son deterministas y dependen tanto de las reglas del `SKILL.md` como de la cantidad de candidatos devueltos.
-
-* **Persistencia local:** el estado del grafo y las equivalencias se almacenan en SQLite local (`checkpoints.db`), pensado para entorno de demo/MVP sin autenticación ni gestión multiusuario.
-
-* **Dependencia de la calidad de la descripción inicial:** Cuando un producto no tiene una equivalencia previa en SQLite, la precisión del *matching* depende de los datos presentes en la descripción ingresada. Descripciones demasiado genéricas o sin marca/modelo derivan en baja confianza y requieren validación humana (HITL).
-* **Comparación basada únicamente en precio y stock:** El agente selecciona el proveedor de menor precio con stock disponible, pero no contempla variables logísticas reales como costos de envío/flete prorrateado, mínimos de compra por proveedor, plazos de entrega o descuentos por volumen/bulto cerrado.
-* **Persistencia local con SQLite:** La base de datos SQLite (tanto para `equivalencias_proveedores` como para los checkpoints de LangGraph) está pensada para ejecución local o en un único contenedor. En un despliegue productivo concurrente o multi-instancia sería necesario migrar a PostgreSQL.
-* **Modo simulado en evaluación:** Al ejecutar `eval/run_eval.py` con `USE_REAL_GEMINI=false`, las métricas validan el flujo, los nodos, las pausas HITL y la trazabilidad sin consumir cuota de API, pero el rendimiento semántico real depende de las ejecuciones con `gemini-3.1-flash-lite` activado.
+* **Integración con sistemas reales:** conexión a portales B2B (con autenticación o scraping si aplica), lectura directa del stock desde un ERP, POS o planilla Excel, y emisión automática de órdenes de compra (correos/pedidos reales).
+* **Comparación logística completa:** incorporar variables reales como costos de envío/flete prorrateado, mínimos de compra por proveedor, plazos de entrega y descuentos por volumen o bulto cerrado.
+* **Procesamiento en lote (batch):** permitir múltiples productos dentro de una misma ejecución (`thread_id`).
+* **Interfaz de usuario y seguridad:** sumar un frontend dedicado o bot (WhatsApp/Telegram) y gestión de usuarios con autenticación y roles.
